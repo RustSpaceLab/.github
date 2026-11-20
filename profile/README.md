@@ -3,12 +3,15 @@
 Software for the data a spacecraft produces: the standard that describes it, the framing that
 carries it, and the two ends that write and read it.
 
+🛰️ **Live Interactive Mission Demo (OrbitTrack & ECSS PUS-C Telemetry Studio):**  
+👉 **[https://altanix.dev/mission-demo/](https://altanix.dev/mission-demo/)** — *5 live LEO satellites (`PIAST-M`, `CAMILA-1`, `EagleEye-2`, `PW-Sat3`, `OPS-SAT-2`), real-time 2D/3D orbit & ground-station link geometry, `#![no_std]` ECSS-E-ST-70-41C (PUS-C) telecommand uplink with SipHash-2-4 MAC & CRC-16-CCITT, fault injection (`xtce sim`), and live `xtce diff` / `validate` / `codegen` / `wireshark` playground.*
+
 Three repositories, one dependency chain. Every number below was measured on this machine and
 the command that produced it is in the repository.
 
 ## The projects
 
-**[xtce-rs](https://github.com/RustSpaceLab/xtce-rs)** — parse XTCE, decode CCSDS telemetry.
+**[xtce-rs](https://github.com/RustSpaceLab/xtce-rs)** — parse XTCE, decode CCSDS telemetry, compile `#![no_std]` decoders & Wireshark Lua dissectors, and run `#![no_std]` ECSS PUS-C HIL simulations ([crates.io `v0.2.1`](https://crates.io/crates/xtce-cli)).
 
 XTCE is the OMG and CCSDS standard that says which bits of a packet are which parameter, how
 to calibrate them, and which container a packet matches. This reads a real mission database
