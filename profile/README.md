@@ -3,61 +3,54 @@
 Software for the data a spacecraft produces: the standard that describes it, the framing that
 carries it, and the two ends that write and read it.
 
-🛰️ **Live Interactive Mission Demo (OrbitTrack & ECSS PUS-C Telemetry Studio):**  
-👉 **[https://altanix.dev/mission-demo/](https://altanix.dev/mission-demo/)** — *5 live LEO satellites (`PIAST-M`, `CAMILA-1`, `EagleEye-2`, `PW-Sat3`, `OPS-SAT-2`), real-time 2D/3D orbit & ground-station link geometry, `#![no_std]` ECSS-E-ST-70-41C (PUS-C) telecommand uplink with SipHash-2-4 MAC & CRC-16-CCITT, fault injection (`xtce sim`), and live `xtce diff` / `validate` / `codegen` / `wireshark` playground.*
+**Live Interactive Mission Demo (OrbitTrack, ECSS PUS-C HIL & 100% Client-Side WASM Engine):**
+**[https://altanix.dev/mission-demo/](https://altanix.dev/mission-demo/)** — *Fly 5 live LEO satellites (`PIAST-M`, `CAMILA-1`, `EagleEye-2`, `PW-Sat3`, `OPS-SAT-2`), decode **7,200 real NASA JPSS-1 satellite packets** directly in WebAssembly (zero server upload), inspect CCSDS TM Transfer Frames & COP-1 CLCW / CLTU, inject live faults with XTCE alarm bands, and run `xtce compile` (`rust-ground`, `c-header`, `python-ctypes`, `openmct`, `wireshark`) in the browser.*
 
-Three repositories, one dependency chain. Every number below was measured on this machine and
-the command that produced it is in the repository.
+**Engineering Deep Dive:**
+**[Decoding 7,200 NASA Satellite Packets in 84 µs](https://altanix.dev/mission-demo/story.html)** — *Differential testing against `lasp/space_packet_parser`, proving absence of panic paths in LLVM IR, and bidirectional `#![no_std]` codegen.*
 
-## The projects
+```mermaid
+flowchart LR
+    COSMOS["OpenC3 COSMOS (.txt)"] -->|"xtce import"| XTCE["OMG XTCE 1.2 XML"]
+    FPRIME["NASA F Prime (.json)"] -->|"xtce import"| XTCE
+    XTCE -->|"xtce-codegen"| FLIGHT["xtce-flight<br/>(#![no_std] OBC, no-panic IR)"]
+    XTCE -->|"xtce-decode"| CLI["xtce-rs CLI & Tools<br/>(Parquet, LSP, OpenMCT, C99, Lua)"]
+    XTCE -->|"xtce-wasm"| WASM["Browser WASM Studio<br/>(Zero upload, TM/TC/CLTU)"]
+    XTCE -->|"xtce-py"| PY["Python Bindings<br/>(GIL-free batch + TM Frames)"]
+    XTCE -->|"xtce-gs"| GS["xtce-gs Ground Station<br/>(egui, CCSDS TM/RS, Parquet)"]
+    FLIGHT <-->|"CCSDS Space Packet / TM / AOS / TC / CLTU / ECSS PUS-C"| GS
+```
 
-**[xtce-rs](https://github.com/RustSpaceLab/xtce-rs)** — parse XTCE, decode CCSDS telemetry, compile `#![no_std]` decoders & Wireshark Lua dissectors, and run `#![no_std]` ECSS PUS-C HIL simulations ([crates.io `v0.2.1`](https://crates.io/crates/xtce-cli)).
+## Verified Performance
 
-XTCE is the OMG and CCSDS standard that says which bits of a packet are which parameter, how
-to calibrate them, and which container a packet matches. This reads a real mission database
-and decodes a real downlink against it, and it is tested the only way that means anything:
-packet for packet against [`lasp/space_packet_parser`](https://github.com/lasp/space_packet_parser),
-the Python implementation, over nine recorded streams. Where they disagree, this one is wrong
-until proven otherwise.
+Measured with Criterion against [`lasp/space_packet_parser`](https://github.com/lasp/space_packet_parser) on identical mission inputs (`testdata/golden/reference_timings.json`):
 
-It is about 100× that reference on decode and 11× on load, and it also compiles a definition
-into a static Rust decoder — every offset a literal, nothing consulted at run time — which is
-another two orders of magnitude over its own interpreter.
+| Benchmark | `xtce-rs` | `space_packet_parser` | Speedup |
+|---|---:|---:|---:|
+| Load 1.6 MB definition (CTIM, 9,493 parameters) | **10.5 ms** | 120 ms | **11×** |
+| Decode 1,499 CTIM satellite packets | **48 ms** | 5,109 ms | **106×** |
+| Decode 7,200 NASA JPSS-1 packets (interpreter) | **9.3 ms** | 954 ms | **102×** |
+| Decode 7,200 NASA JPSS-1 packets (static codegen) | **84 µs** | 954 ms | **11,400×** |
 
-**[xtce-flight](https://github.com/RustSpaceLab/xtce-flight)** — the other half, for the
-spacecraft.
+## The Projects
 
-Ground software reads packets, and the public tooling reflects that: parsers, decoders,
-displays. Flight software *writes* them, on a part with no heap, no operating system and a
-hard rule against a code path that can panic — and the generators that produce that half live
-inside the companies that fly, and stay there. This one compiles an XTCE definition into a
-`no_std` encoder, with a bare-metal probe that proves no panic path exists in the generated
-code for `thumbv7em-none-eabihf`.
+**[xtce-rs](https://github.com/RustSpaceLab/xtce-rs)** ([crates.io `xtce-cli`](https://crates.io/crates/xtce-cli)) — OMG XTCE 1.2, CCSDS (`Space Packet`, `TM`, `AOS`, `TC`, `CLTU/BCH(63,56)`, `CLCW`), and `#![no_std]` ECSS-E-ST-70-41C (PUS-C) toolchain:
+- Differential-tested packet-for-packet (and by SHA-256 digest) across **19,025 packets** in 9 streams (6 real missions).
+- Bidirectional `#![no_std]` static codegen (`decode` + `encode`), zero `unsafe`, zero heap allocation, bit-for-bit verified on JPSS-1, CTIM, and PUS-C.
+- Streaming Apache Parquet export (`xtce decode --format parquet`), OpenC3 COSMOS & NASA F Prime importers, NASA OpenMCT plugin generator, ANSI C99 / Python / Wireshark Lua targets, live UDP-to-WebSocket bridge (`xtce listen`), XTCE 1.2 LSP + VS Code extension, composite GitHub Action (`action.yml`), GIL-free Python bindings (`xtce-py`), and client-side WebAssembly engine (`xtce-wasm`).
+
+**[xtce-flight](https://github.com/RustSpaceLab/xtce-flight)** — the spacecraft side.
+Compiles an XTCE definition into a `#![no_std]` Rust encoder/decoder with bare-metal probes proving **zero `core::panicking` paths in emitted LLVM IR** for `thumbv7em-none-eabihf` (Cortex-M4F) and `riscv32imac-unknown-none-elf` (RISC-V).
 
 **[xtce-gs](https://github.com/RustSpaceLab/xtce-gs)** — a ground station in one binary.
-
-A socket, a definition, and a window. UDP, TCP or a file replay; CCSDS transfer frames with
-Reed-Solomon and the pseudo-randomiser; CSP; decoding through `xtce-rs`; and a live interface
-with plots that decimate to the pixel budget rather than to the ring. One binary of 8.19 MiB
-stripped on macOS arm64 and 10.90 on Linux x86_64, measured by the workflow that builds the
-release and published in its notes. No JVM, no Node, no database, no browser.
+UDP, TCP, or file replay; CCSDS transfer frames (TM / Reed-Solomon / pseudo-randomizer / CLCW); CSP; XTCE `<DefaultAlarm>` & `<ValidRangeSet>` evaluation; Parquet export; and a live `egui` interface. No JVM, no Node, no database required.
 
 ## Why
 
-The open-source mission control that exists is excellent and enormous. Yamcs runs on a JVM;
-OpenMCT is a front end that needs a backend behind it. Both are the right answer for an
-operations centre flying a constellation, and both are a lot to carry into a room where four
-people are testing a cubesat on a bench.
+The open-source mission control that exists is excellent and enormous. Yamcs runs on a JVM; OpenMCT is a front end that needs a backend behind it. Both are the right answer for an operations centre flying a constellation, and both are a lot to carry into a room where four people are testing a CubeSat on a bench.
 
 These are built for that room.
 
-## What they are not
-
-Not flight-proven. Not an operations centre. Not a parameter archive — history is a ring in
-memory and a recording is a file of bytes. One process, one operator, one window; two
-operators want Yamcs.
-
 ## Licence
 
-MIT or Apache-2.0, at your option. Vendored test data is BSD-3-Clause from the reference
-implementation, with provenance recorded in each repository.
+MIT or Apache-2.0, at your option. Vendored mission test data is BSD-3-Clause with provenance recorded in each repository.
