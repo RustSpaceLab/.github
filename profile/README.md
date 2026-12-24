@@ -1,5 +1,7 @@
 # Rust Space Lab
 
+[![RustSpaceLab xtce-rs](https://altanix.dev/mission-demo/og-preview.png)](https://altanix.dev/mission-demo/)
+
 Software for the data a spacecraft produces: the standard that describes it, the framing that
 carries it, and the two ends that write and read it.
 
